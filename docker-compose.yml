@@ -1,0 +1,79 @@
+version: "3.8"
+
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    container_name: capstone-redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  orchestrator:
+    build:
+      context: .
+      dockerfile: orchestrator/Dockerfile
+    ports:
+      - "8000:8000"
+    depends_on:
+      redis:
+        condition: service_healthy
+    container_name: capstone-orchestrator
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    command: python orchestrator/main.py
+
+  recon:
+    build:
+      context: .
+      dockerfile: recon/Dockerfile
+    depends_on:
+      redis:
+        condition: service_healthy
+    container_name: capstone-recon
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    command: python recon/worker.py
+
+  pentest:
+    build:
+      context: .
+      dockerfile: pentest/Dockerfile
+    depends_on:
+      redis:
+        condition: service_healthy
+    container_name: capstone-pentest
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    command: python pentest/worker.py
+
+  reporting:
+    build:
+      context: .
+      dockerfile: reporting/Dockerfile
+    ports:
+      - "8002:8002"
+    depends_on:
+      redis:
+        condition: service_healthy
+    container_name: capstone-reporting
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    command: python reporting/main.py
+
+  # Optional: Prometheus for metrics
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    container_name: capstone-prometheus
+    command: --config.file=/etc/prometheus/prometheus.yml
